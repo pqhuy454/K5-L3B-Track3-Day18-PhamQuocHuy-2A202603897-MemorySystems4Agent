@@ -177,8 +177,21 @@ _NAME_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Cụm viết hoa (tên riêng): dùng cho tên người ("Tôi là Minh Khoa") và địa danh ngoài KNOWN_LOCATIONS.
+_UPPER = "A-ZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ"
+_CAP_NAME = rf"[{_UPPER}][\w'’\-]*(?:\s+[{_UPPER}][\w'’\-]*){{0,3}}"
+_NAME_CAP_RE = re.compile(
+    r"(?:(?<!\w)(?:[Mm]ình|[Tt]ôi)\s+là|(?:[Gg]ọi|[Kk]êu)\s+(?:mình|tôi)\s+là|[Mm]y\s+name\s+is)\s+"
+    rf"({_CAP_NAME})"
+)
+_GENERIC_PLACE_RE = re.compile(
+    r"(?<!\w)(?i:ở\s+tại|ở|sống\s+tại|chuyển\s+(?:sang|về|đến|tới|qua)|dọn\s+(?:sang|về)"
+    r"|định\s+cư(?:\s+(?:ở|tại))?|làm\s+việc\s+tại)\s+"
+    rf"({_CAP_NAME})"
+)
+
 _RESIDENCE_CUE = re.compile(
-    r"(?<!\w)(?:ở|sống|chuyển\s+(?:sang|về|đến|tới|qua)|dọn\s+(?:sang|về)|định\s+cư)(?!\w)",
+    r"(?<!\w)(?:ở|sống|chuyển\s+(?:sang|về|đến|tới|qua)|dọn\s+(?:sang|về)|định\s+cư|làm\s+việc\s+tại)(?!\w)",
     re.IGNORECASE,
 )
 _NEGATION = re.compile(r"(?<!\w)(?:không|chẳng|chưa|đừng|cũ|trước\s+đây|từng)(?!\w)", re.IGNORECASE)
@@ -186,11 +199,27 @@ _LOCATION_NOISE = re.compile(r"họp|công\s+tác|du\s+lịch|đi\s+chơi|đùa|
 
 _ROLE_WORDS = (
     "engineer|developer|scientist|analyst|designer|manager|architect|researcher|devops|tester|"
+    "founder|freelancer|intern|consultant|specialist|"
     "kỹ\\s+sư|lập\\s+trình\\s+viên"
 )
 _ROLE_RE = re.compile(
     r"(?<!\w)(?:làm|chuyển\s+sang|chuyển\s+qua|giữ\s+vai\s+trò|là)\s+(?:(?:một|là)\s+)?"
     rf"((?:[\w\-.+#]+\s+){{0,2}}?(?:{_ROLE_WORDS}))(?!\w)",
+    re.IGNORECASE,
+)
+# Nghề tiếng Việt: chỉ nhận khi có cue rõ ("làm", "nghề ... là", "mình là", "chuyển sang") để không bắt
+# nhầm câu như "đây là phần sinh viên học được".
+_VN_ROLES = (
+    r"bác\s+sĩ|dược\s+sĩ|y\s+tá|giáo\s+viên|giảng\s+viên|sinh\s+viên|luật\s+sư|kế\s+toán|họa\s+sĩ|đầu\s+bếp"
+    r"|nhà\s+báo|nhà\s+nghiên\s+cứu|nhà\s+thiết\s+kế|lập\s+trình\s+viên"
+    r"|kỹ\s+sư(?:\s+(?:phần\s+mềm|dữ\s+liệu|xây\s+dựng|cơ\s+khí|điện|hệ\s+thống))?"
+    r"|nhân\s+viên(?:\s+(?:văn\s+phòng|ngân\s+hàng|kinh\s+doanh|bán\s+hàng))?"
+)
+_VN_ROLE_RE = re.compile(
+    r"(?<!\w)(?:(?:mình|tôi)\s+(?:hiện\s+)?(?:đang\s+)?là|làm(?:\s+nghề)?"
+    r"|nghề(?:\s+nghiệp)?(?:\s+của\s+(?:mình|tôi)|\s+hiện\s+tại)?(?:\s+vẫn)?\s+là"
+    r"|chuyển\s+(?:sang|qua)(?:\s+nghề)?|giữ\s+vai\s+trò)\s+(?:một\s+)?"
+    rf"({_VN_ROLES})(?!\w)",
     re.IGNORECASE,
 )
 _ROLE_NOISE = re.compile(r"đùa|chỉ\s+là|giả\s+sử|ví\s+dụ|nếu", re.IGNORECASE)
@@ -201,7 +230,10 @@ _STYLE_CUE = re.compile(
 _INTEREST_CUE = re.compile(
     r"(?<!\w)(?:thích|quan\s+tâm|đam\s+mê|học|ôn|nghiên\s+cứu)(?!\w)", re.IGNORECASE
 )
-_INTEREST_RE = re.compile(r"(?<!\w)(?:AI ứng dụng|AI agent|Python|MLOps|RAG|AI)(?!\w)")
+_INTEREST_RE = re.compile(
+    r"(?<!\w)(?:AI ứng dụng|AI agent|Python|python|MLOps|RAG|JavaScript|TypeScript|Java|Rust|Golang|SQL"
+    r"|Docker|Kubernetes|DevOps|NLP|LLM|(?i:machine learning|deep learning|data science)|AI)(?!\w)"
+)
 
 _END = r"(?=\s+(?:và|nhưng|như|vì)(?!\w)|[,.;!?]|$)"
 _DRINK_RES = (
@@ -211,6 +243,12 @@ _DRINK_RES = (
 )
 _FOOD_RE = re.compile(r"món\s+ăn(?:\s+yêu\s+thích)?(?:\s+của\s+mình)?\s+là\s+([^,.;!?]+?)" + _END, re.IGNORECASE)
 _PET_RE = re.compile(r"(?<!\w)nuôi\s+(?:một\s+|1\s+)?(?:bé\s+|con\s+)?([^,.;!?]+?)(?=[,.;!?]|$)", re.IGNORECASE)
+_PET_HAVE_RE = re.compile(
+    r"(?<!\w)có\s+(?:một\s+|1\s+)?(?:bé\s+|con\s+)"
+    r"((?:chó|mèo|cún|thỏ|vẹt|hamster|corgi|poodle|husky|golden)(?!\w)[^,.;!?]*?)(?=[,.;!?]|$)",
+    re.IGNORECASE,
+)
+_FOOD_LIKE_RE = re.compile(r"(?<!\w)(?:thích|hay)\s+ăn\s+([^,.;!?]+?)" + _END, re.IGNORECASE)
 
 
 def _valid_value(value: str | None) -> str:
@@ -224,9 +262,35 @@ def _is_question_or_request(sentence: str) -> bool:
     return "?" in sentence or bool(_RECALL_START.match(sentence)) or bool(_ASKING.search(sentence))
 
 
+_NON_NAME_WORDS = {
+    w.casefold()
+    for w in ("Python", "AI", "MLOps", "RAG", "NASA", "Java", "JavaScript", "TypeScript", "Docker", "Kubernetes",
+              "DevOps", "NLP", "LLM", "SQL", "Rust")
+}
+
+
+def _is_not_a_name_or_place(candidate: str) -> bool:
+    """Cụm viết hoa nhưng là công nghệ/chức danh, không phải tên người hay địa danh."""
+
+    return candidate.casefold() in _NON_NAME_WORDS or bool(re.search(_ROLE_WORDS, candidate, re.IGNORECASE))
+
+
 def _extract_name(sentence: str) -> str:
     match = _NAME_RE.search(sentence)
-    return _valid_value(match.group(1)) if match else ""
+    if match:
+        return _valid_value(match.group(1))
+    # Cách nói khác: "Tôi là Minh Khoa", "Gọi mình là Bảo", "My name is An".
+    for match in _NAME_CAP_RE.finditer(sentence):
+        candidate = match.group(1).strip()
+        if _is_not_a_name_or_place(candidate) or find_known_locations(candidate):
+            continue
+        # "Mình là MLOps engineer": cụm viết hoa đứng ngay trước chức danh thì đó là nghề, không phải tên.
+        if re.search(rf"(?<!\w){re.escape(candidate)}(?:\s+\w+)?\s+(?:{_ROLE_WORDS})(?!\w)", sentence, re.IGNORECASE):
+            continue
+        value = _valid_value(candidate)
+        if value:
+            return value
+    return ""
 
 
 def _extract_location(clauses: list[str]) -> str:
@@ -237,8 +301,16 @@ def _extract_location(clauses: list[str]) -> str:
     for clause in clauses:
         if _LOCATION_NOISE.search(clause):
             continue
+        candidates = find_known_locations(clause)
+        if not candidates:
+            # Địa danh ngoài KNOWN_LOCATIONS: lấy cụm viết hoa ngay sau từ chỉ cư trú ("sống ở Quảng Bình").
+            candidates = [
+                (m.group(1).strip(), m.start(1))
+                for m in _GENERIC_PLACE_RE.finditer(clause)
+                if not _is_not_a_name_or_place(m.group(1).strip())
+            ]
         previous_end = 0
-        for name, position in find_known_locations(clause):
+        for name, position in candidates:
             segment = clause[previous_end:position]
             previous_end = position + len(name)
             if _RESIDENCE_CUE.search(segment) and not _NEGATION.search(segment):
@@ -251,12 +323,15 @@ def _extract_profession(clauses: list[str]) -> str:
     for clause in clauses:
         if _ROLE_NOISE.search(clause):
             continue
+        matches = sorted(
+            (m.start(), m.end(), m.group(1)) for rx in (_ROLE_RE, _VN_ROLE_RE) for m in rx.finditer(clause)
+        )
         previous_end = 0
-        for match in _ROLE_RE.finditer(clause):
-            segment = clause[previous_end : match.start()]
-            previous_end = match.end()
+        for start, end, value in matches:
+            segment = clause[previous_end:start]
+            previous_end = max(previous_end, end)
             if not _NEGATION.search(segment):
-                result = match.group(1).strip()
+                result = value.strip()
     return result
 
 
@@ -328,8 +403,8 @@ def extract_profile_updates(message: str) -> dict[str, str]:
         put("response_style", _extract_style(sentence))
         put("interests", _extract_interests(sentence))
         put("favorite_drink", _first_group(_DRINK_RES, sentence))
-        put("favorite_food", _first_group((_FOOD_RE,), sentence))
-        put("pet", _first_group((_PET_RE,), sentence))
+        put("favorite_food", _first_group((_FOOD_RE, _FOOD_LIKE_RE), sentence))
+        put("pet", _first_group((_PET_RE, _PET_HAVE_RE), sentence))
     return updates
 
 
@@ -337,10 +412,10 @@ def extract_profile_updates(message: str) -> dict[str, str]:
 # Summary + compact memory
 # ---------------------------------------------------------------------------
 
-SUMMARY_MAX_FACTS = 8
 SUMMARY_FACT_CHARS = 200
 SUMMARY_NOTE_CHARS = 80
-_REPLACE_FIELDS = {"name", "location", "profession", "favorite_drink", "favorite_food", "pet"}
+SUMMARY_MIN_CONFIDENCE = 0.7  # câu ngập ngừng không được đưa vào phần Fact của summary
+_SUMMARY_FACT_LINE = re.compile(r"^Fact\[([a-z_]+)\]: (.*)$")
 
 
 def _truncate(text: str, limit: int) -> str:
@@ -349,49 +424,47 @@ def _truncate(text: str, limit: int) -> str:
 
 
 def summarize_messages(messages: list[dict[str, str]], max_items: int = 6) -> str:
-    """Tóm tắt heuristic các message cũ thành các dòng `Fact: ...` và `Note: ...`.
+    """Tóm tắt heuristic các message cũ thành các dòng `Fact[field]: value` và `Note: ...`.
 
-    - `Fact`: câu khẳng định chứa fact ổn định của user (giữ nguyên văn, tối đa 8 câu).
-      Fact mới thay fact cũ khi cùng field (correction).
-    - `Note`: 1 dòng ngắn cho mỗi message user, chỉ giữ `max_items` dòng gần nhất.
+    - `Fact[field]`: trạng thái fact ổn định của user, mỗi field đúng một dòng. Fact mới ghi đè fact cũ
+      cùng field (correction) nên summary không giữ giá trị đã hết hiệu lực; style/interests cộng dồn.
+      Chỉ các câu có confidence >= `SUMMARY_MIN_CONFIDENCE` được tính.
+    - `Note`: 1 dòng ngắn cho mỗi message user (câu đầu không mang fact chắc chắn, vì fact đã nằm ở
+      `Fact[...]`), chỉ giữ `max_items` dòng gần nhất.
     - Một message có role `summary` mang summary của lần compact trước: các dòng cũ được kế thừa.
     """
 
-    facts: list[str] = []
+    facts: dict[str, str] = {}
     notes: list[str] = []
-
-    def add_fact(sentence: str, keys: set[str]) -> None:
-        sentence = _truncate(sentence, SUMMARY_FACT_CHARS)
-        facts[:] = [
-            f for f in facts if f != sentence and not (set(extract_profile_updates(f)) <= (keys & _REPLACE_FIELDS))
-        ]
-        facts.append(sentence)
 
     for message in messages:
         role, content = message.get("role"), message.get("content", "")
         if role == "summary":
             for line in content.splitlines():
-                if line.startswith("Fact: "):
-                    sentence = line[6:]
-                    add_fact(sentence, set(extract_profile_updates(sentence)))
+                fact_line = _SUMMARY_FACT_LINE.match(line)
+                if fact_line:
+                    facts[fact_line.group(1)] = fact_line.group(2)
                 elif line.startswith("Note: "):
                     notes.append(line[6:])
             continue
         if role != "user":
             continue
-        sentences = split_sentences(content)
-        for sentence in sentences:
-            keys = set(extract_profile_updates(sentence))
-            if keys:
-                add_fact(sentence, keys)
-        if sentences:
-            notes.append(_truncate(sentences[0], SUMMARY_NOTE_CHARS))
+        gist = ""
+        for sentence in split_sentences(content):
+            updates = extract_profile_updates(sentence)
+            if updates and sentence_confidence(sentence) >= SUMMARY_MIN_CONFIDENCE:
+                for key, value in updates.items():
+                    facts[key] = _union(facts.get(key, ""), value) if key in UNION_FIELDS else value
+            elif not gist:
+                gist = sentence  # câu đầu không mang fact chắc chắn: giữ lại làm ngữ cảnh
+        if gist:
+            notes.append(_truncate(gist, SUMMARY_NOTE_CHARS))
 
     deduped_notes: list[str] = []
     for note in notes:
         if not deduped_notes or deduped_notes[-1] != note:
             deduped_notes.append(note)
-    lines = [f"Fact: {f}" for f in facts[-SUMMARY_MAX_FACTS:]]
+    lines = [f"Fact[{key}]: {_truncate(value, SUMMARY_FACT_CHARS)}" for key, value in facts.items()]
     lines += [f"Note: {n}" for n in deduped_notes[-max_items:]]
     return "\n".join(lines)
 

@@ -138,7 +138,7 @@ def format_rows(rows: list[BenchmarkRow]) -> str:
     return "\n".join(lines)
 
 
-def _run_suite(title: str, path: Path, base_config, live: bool = False) -> None:
+def _run_suite(title: str, path: Path, base_config, live: bool = False, tools: bool = False) -> None:
     conversations = load_conversations(path)
     turns = sum(len(c["turns"]) for c in conversations)
     recalls = sum(len(c.get("recall_questions", [])) for c in conversations)
@@ -149,7 +149,7 @@ def _run_suite(title: str, path: Path, base_config, live: bool = False) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         config = replace(base_config, state_dir=Path(tmp))
         baseline = BaselineAgent(config, force_offline=not live)
-        advanced = AdvancedAgent(config, force_offline=not live)
+        advanced = AdvancedAgent(config, force_offline=not live, live_tools=live and tools)
         rows = [
             run_agent_benchmark("Baseline", baseline, conversations, config),
             run_agent_benchmark("Advanced", advanced, conversations, config),
@@ -168,6 +168,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Memory benchmark: Baseline vs Advanced")
     parser.add_argument("--live", action="store_true", help="gọi model thật (cần .env, tốn chi phí API)")
     parser.add_argument("--suite", choices=("standard", "stress", "both"), default=None)
+    parser.add_argument("--tools", action="store_true", help="(với --live) cho Advanced dùng tool đọc/ghi User.md")
     args = parser.parse_args(argv)
 
     root = Path(__file__).resolve().parents[2]
@@ -182,13 +183,20 @@ def main(argv: list[str] | None = None) -> None:
             )
         host = urlparse(config.model.base_url).netloc if config.model.base_url else "(mặc định của provider)"
         # Chỉ in provider/model/host; tuyệt đối không in API key.
-        print(f"Live mode: provider={config.model.provider} model={config.model.model_name} base_url_host={host}\n")
+        print(
+            f"Live mode: provider={config.model.provider} model={config.model.model_name} "
+            f"base_url_host={host} tools={args.tools}\n"
+        )
 
     if suite in ("standard", "both"):
-        _run_suite("Standard benchmark", config.data_dir / "conversations.json", config, live=args.live)
+        _run_suite("Standard benchmark", config.data_dir / "conversations.json", config, live=args.live, tools=args.tools)
     if suite in ("stress", "both"):
         _run_suite(
-            "Long-context stress benchmark", config.data_dir / "advanced_long_context.json", config, live=args.live
+            "Long-context stress benchmark",
+            config.data_dir / "advanced_long_context.json",
+            config,
+            live=args.live,
+            tools=args.tools,
         )
 
 

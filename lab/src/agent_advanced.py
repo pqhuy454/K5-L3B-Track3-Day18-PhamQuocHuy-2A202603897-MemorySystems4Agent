@@ -9,6 +9,7 @@ from typing import Any
 from config import LabConfig, load_config
 from memory_store import (
     PINNED_FIELDS,
+    PROFILE_FIELDS,
     CompactMemoryManager,
     UserProfileStore,
     answer_from_profile,
@@ -44,12 +45,15 @@ class AdvancedAgent:
         decay_half_life_days: float | None = None,
         decay_floor: float = 0.25,
         now_fn: Callable[[], float] = time.time,
+        live_tools: bool = False,
     ) -> None:
         # Bonus B2: `decay_half_life_days=None` tắt decay (mặc định). `now_fn` cho phép test
         # dùng đồng hồ giả để kết quả xác định.
         self.decay_half_life_days = decay_half_life_days
         self.decay_floor = decay_floor
         self.now_fn = now_fn
+        # Bonus B3: `live_tools=True` cho model live đọc/ghi `User.md` qua tool (chỉ có tác dụng khi live).
+        self.live_tools = live_tools
         self.config = config or load_config()
         self.force_offline = force_offline
         self.profile_store = UserProfileStore(self.config.state_dir / "profiles")
@@ -128,6 +132,64 @@ class AdvancedAgent:
                 self.profile_store.write_text(user_id, updated)
             self._touch_meta(user_id, updates)
 
+    # -- Bonus B3: tool cho model live đọc/ghi User.md ------------------------------------
+
+    def _tool_read_profile(self, user_id: str) -> str:
+        """Nội dung hồ sơ mà tool `read_user_profile` trả cho model (đã áp dụng decay)."""
+
+        return self._active_profile_text(user_id).strip() or "(hồ sơ trống)"
+
+    def _tool_update_profile(self, user_id: str, field: str, value: str) -> str:
+        """Ghi một fact vào `User.md` theo yêu cầu của model; kiểm tra field và độ dài để tránh ghi bừa."""
+
+        field, value = (field or "").strip(), (value or "").strip()[:200]
+        if field not in PROFILE_FIELDS:
+            return f"Field không hợp lệ: {field!r}. Hợp lệ: {', '.join(PROFILE_FIELDS)}."
+        if not value:
+            return "Giá trị rỗng, không lưu."
+        current = self.profile_store.read_text(user_id)
+        updated = apply_profile_updates(current, {field: value})
+        if updated != current:
+            self.profile_store.write_text(user_id, updated)
+        self._touch_meta(user_id, {field: value})
+        return "Đã lưu."
+
+    def _invoke_with_tools(self, user_id: str, lc_messages: list, max_rounds: int = 3) -> tuple[str, int]:
+        """Gọi model live với hai tool (đọc/ghi hồ sơ); trả về (câu trả lời, tổng input_tokens provider báo)."""
+
+        from langchain_core.messages import ToolMessage
+        from langchain_core.tools import tool
+
+        @tool
+        def read_user_profile() -> str:
+            """Đọc hồ sơ User.md của người dùng hiện tại."""
+            return self._tool_read_profile(user_id)
+
+        @tool
+        def update_user_profile(field: str, value: str) -> str:
+            """Lưu hoặc sửa một fact ổn định của người dùng vào User.md.
+            field là một trong: name, location, profession, response_style, interests,
+            favorite_drink, favorite_food, pet."""
+            return self._tool_update_profile(user_id, field, value)
+
+        tools = {t.name: t for t in (read_user_profile, update_user_profile)}
+        model = self.langchain_agent.bind_tools(list(tools.values()))
+        messages = list(lc_messages)
+        provider_tokens = 0
+        reply = None
+        for _ in range(max_rounds):
+            reply = live_invoke(model, messages)
+            provider_tokens += input_tokens_from_usage([reply]) or 0
+            calls = getattr(reply, "tool_calls", None) or []
+            if not calls:
+                break
+            messages.append(reply)
+            for call in calls:
+                chosen = tools.get(call["name"])
+                output = chosen.invoke(call["args"]) if chosen else "Tool không tồn tại."
+                messages.append(ToolMessage(content=str(output), tool_call_id=call["id"]))
+        return (message_text(reply) or "Mình đã cập nhật hồ sơ."), provider_tokens
+
     def _reply_live(self, user_id: str, thread_id: str, message: str) -> dict[str, Any]:
         """Một lượt gọi model thật với đủ ba lớp memory: hồ sơ + summary + recent messages.
 
@@ -149,11 +211,15 @@ class AdvancedAgent:
         while recent and recent[0]["role"] != "user":  # Anthropic yêu cầu message đầu là của user
             recent.pop(0)
         lc_messages = [("system", system)] + [(m["role"], m["content"]) for m in recent]
-        result = live_invoke(self.langchain_agent, lc_messages)
-        response = message_text(result)
+        if self.live_tools:
+            response, provider_tokens = self._invoke_with_tools(user_id, lc_messages)
+        else:
+            result = live_invoke(self.langchain_agent, lc_messages)
+            response = message_text(result)
+            provider_tokens = input_tokens_from_usage([result])
 
         estimated = estimate_tokens(system) + sum(estimate_tokens(m["content"]) for m in recent)
-        prompt_tokens = input_tokens_from_usage([result]) or estimated
+        prompt_tokens = provider_tokens or estimated
         self.thread_prompt_tokens[thread_id] = self.thread_prompt_tokens.get(thread_id, 0) + prompt_tokens
 
         self.compact_memory.append(thread_id, "assistant", response)

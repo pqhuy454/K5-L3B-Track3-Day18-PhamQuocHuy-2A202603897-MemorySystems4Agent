@@ -18,7 +18,7 @@ python lab/src/benchmark.py
 python lab/tools/test_lab.py -q
 ```
 
-Kết quả thật của lần nộp: `check_frozen.py` báo `39/39 protected files match`; autograder `27 passed` (`lab/results/pytest-core.txt`); thư mục test cá nhân `10 passed` (4 test cốt lõi + 6 test bonus B1/B2, `lab/results/pytest-student.txt`), riêng sáu test bonus `6 passed` (`lab/results/pytest-bonus.txt`); chạy toàn bộ `57 passed` (`lab/results/pytest-all.txt`). Benchmark offline lưu ở `lab/results/benchmark.txt`; benchmark live (bonus B3) ở `lab/results/benchmark-live.txt`.
+Kết quả thật của lần nộp: `check_frozen.py` báo `39/39 protected files match`; autograder `27 passed` (`lab/results/pytest-core.txt`); thư mục test cá nhân `18 passed` (4 test cốt lõi + 6 test bonus B1/B2 + 8 test độ bền/tool trong `test_robustness.py`, `lab/results/pytest-student.txt`), riêng sáu test bonus `6 passed` (`lab/results/pytest-bonus.txt`, chạy trước khi thêm `test_robustness.py`); chạy toàn bộ `65 passed` (`lab/results/pytest-all.txt`). Benchmark offline lưu ở `lab/results/benchmark.txt`; benchmark live (bonus B3) ở `lab/results/benchmark-live.txt` (hai suite) và `lab/results/benchmark-live-run2.txt` (suite Stress chạy lại).
 
 ## Thiết kế CP1–CP3
 
@@ -34,8 +34,9 @@ Kết quả thật của lần nộp: `check_frozen.py` báo `39/39 protected fi
 - Bỏ câu hỏi (có `?`), câu mở đầu bằng "nhắc lại/nhớ lại" và câu dạng "… là gì".
 - *Correction*: nơi ở và nghề chỉ lấy khi đứng sau từ chỉ cư trú/vai trò ("ở", "sống", "chuyển sang", "làm"), bỏ giá trị đứng sau từ phủ định ("không còn ở Đà Nẵng") rồi lấy giá trị xuất hiện cuối cùng, nên "chuyển sang sống ở Huế" thay "Đà Nẵng".
 - *Nhiễu*: mệnh đề chứa "họp", "công tác", "đùa", "chỉ là"… bị bỏ qua, nên "Hà Nội chỉ là nơi đi họp" và "Product manager chỉ là câu đùa" không ghi đè nơi ở/nghề thật.
+- *Cách diễn đạt ngoài dataset* (kiểm bằng `test_robustness.py`): tên ("Tôi là Minh Khoa", "Gọi mình là Bảo"; cụm viết hoa đứng trước chức danh như "Mình là MLOps engineer" là nghề, không phải tên); nơi ở ngoài danh sách địa danh có sẵn ("sống ở Quảng Bình", "chuyển về Thủ Đức") bằng cách lấy cụm viết hoa sau từ chỉ cư trú, chỉ dùng khi câu không có địa danh trong danh sách; nghề tiếng Việt ("làm bác sĩ", "mình là giáo viên") chỉ khi có cue rõ để không bắt nhầm "đây là phần sinh viên…"; thêm sở thích (Rust, Docker…), món ăn ("thích ăn …") và thú cưng ("có một bé mèo tên …").
 
-**Compact** (`CompactMemoryManager`, `summarize_messages`): chỉ nén khi còn nhiều hơn `keep_messages` message và tổng (summary + message) vượt `threshold_tokens`; giữ đúng `keep_messages` message cuối và tăng counter của thread đó. Summary gồm các dòng `Fact: <câu gốc chứa fact>` (tối đa 8, fact mới thay fact cũ cùng field) và `Note: <gist ≤80 ký tự>` (6 dòng gần nhất), kế thừa summary của lần nén trước nên fact đầu thread (ví dụ tên) còn lại sau nhiều lần nén.
+**Compact** (`CompactMemoryManager`, `summarize_messages`): chỉ nén khi còn nhiều hơn `keep_messages` message và tổng (summary + message) vượt `threshold_tokens`; giữ đúng `keep_messages` message cuối và tăng counter của thread đó. Summary gồm các dòng `Fact[field]: value` (mỗi field đúng một dòng, fact mới ghi đè fact cũ cùng field nên giá trị đã bị đính chính không còn trong summary; chỉ tính câu có confidence ≥ 0.7) và `Note: <gist ≤80 ký tự>` (câu đầu không mang fact của mỗi message, giữ 6 dòng gần nhất). Summary kế thừa lần nén trước nên fact đầu thread (ví dụ tên) còn lại sau nhiều lần nén.
 
 **Một lượt Advanced** (`AdvancedAgent._reply_offline`): trích fact → ghi/cập nhật `User.md` → append message user → đo prompt (`User.md` + summary + recent, message hiện tại nằm trong recent nên chỉ tính một lần) → sinh response → append assistant → cộng token. Response do `answer_from_profile` sinh từ hồ sơ đọc lại từ file (không phải dict trên RAM) và chỉ nêu giá trị hiện tại nên không lộ fact đã hết hiệu lực. Baseline dùng cùng hàm trả lời nhưng chỉ dựng fact từ các message user của chính thread hiện tại.
 
@@ -57,14 +58,14 @@ Nguồn: `lab/results/benchmark.txt` (chạy từ code đã nộp, state tạm m
 | Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
 |---|---:|---:|---:|---:|---:|---:|
 | Baseline | 2639 | 21324 | 0.00 | 0.75 | 0 | 0 |
-| Advanced | 2653 | 9160 | 1.00 | 5.00 | 230 | 15 |
+| Advanced | 2653 | 8234 | 1.00 | 5.00 | 230 | 9 |
 
 **Công thức và phạm vi đo.**
 - *Recall*: chuẩn hoá NFC rồi `casefold()` cả câu trả lời lẫn từng chuỗi kỳ vọng; đủ mọi chuỗi = 1, có một phần = 0.5, không có hoặc expected rỗng = 0; cột báo cáo là trung bình trên các câu recall.
 - *Quality* (0–5, heuristic offline): `3.5 × coverage + 0.75 × [không nói "chưa có thông tin/không biết/chưa rõ"] + 0.75 × [≤ 300 ký tự]`, trong đó `coverage` là tỉ lệ chuỗi kỳ vọng có mặt; câu trả lời rỗng được 0. Baseline nhận 0.75 vì chỉ ăn điểm "gọn". Đây không phải đánh giá ngữ nghĩa của model thật.
 - *Agent tokens only*: cộng `token_usage` (user + assistant, mỗi lượt một lần, gồm cả lượt recall) trên mọi training thread và recall thread. *Prompt tokens processed*: cộng `prompt_token_usage` (context thực dùng ở từng lượt) trên cùng các thread. *Compactions*: cộng `compaction_count` trên cùng các thread. *Memory growth*: tổng size `User.md` của mọi user trong suite sau trừ trước.
 - *Giao thức*: sau mỗi conversation, mỗi câu recall chạy trong một thread mới; `expected_contains` chỉ đi vào hàm chấm; mỗi suite dùng `TemporaryDirectory` riêng nên hồ sơ không rò sang suite hoặc lần chạy khác.
-- *Lặp lại*: sau khi sửa lỗi ở mục dưới, benchmark chạy hai lần liên tiếp (một lần chẩn đoán, một lần lưu log) cho số liệu giống hệt nhau. Trước khi sửa, hai lần chạy cũng giống hệt nhau (Advanced khi đó: recall 0.93, quality 4.83).
+- *Lặp lại*: benchmark offline xác định, mỗi lần chạy lại cho số liệu giống hệt nhau (đã chạy lại nhiều lần ở các mốc: trước và sau khi sửa lỗi đồ uống, và hai lần sau khi đổi cấu trúc summary đều cho cùng bảng). Số liệu Standard không đổi giữa các mốc; số liệu Stress của Advanced đổi từ prompt 9160 / 15 compaction xuống 8234 / 9 compaction sau khi tôi đổi summary sang dạng `Fact[field]` (summary gọn hơn nên ít lần vượt ngưỡng hơn). Bảng trên là của mốc nộp cuối.
 
 ## Phân tích và test CP5
 
@@ -72,18 +73,18 @@ Nguồn: `lab/results/benchmark.txt` (chạy từ code đã nộp, state tạm m
 
 **Advanced tốn token hơn ở hội thoại ngắn.** Ở suite Standard, prompt của Advanced là 18941 so với 10870 của Baseline (+74%). Lý do: mỗi thread chỉ khoảng 10 lượt nên chưa chạm ngưỡng nén (0 compaction), trong khi mỗi lượt Advanced phải gửi thêm toàn bộ `User.md`. Chênh khoảng 8000 token tương ứng cỡ 70 token hồ sơ nhân khoảng 115 lượt. Ngoài ra response của Advanced dài hơn nên "agent tokens only" cũng nhỉnh hơn (2634 so với 2537), nhưng đổi lại recall tăng từ 0.00 lên 1.00.
 
-**Compact đổi prompt load ở thread dài.** Ở suite Stress, Baseline phải xử lý lại toàn bộ lịch sử mỗi lượt nên prompt là 21324, tăng gần như bình phương theo số lượt. Advanced nén 15 lần nên prompt chỉ 9160 (giảm khoảng 57%), vì mỗi lượt chỉ gửi hồ sơ + summary + vài message gần nhất. Test `test_compact_reduces_prompt_load_on_long_thread` kiểm cùng hiện tượng trên thread tổng hợp 30 lượt. Điểm cần nói rõ: giảm prompt không tự chứng minh summary giữ đủ nội dung; ở đây fact ổn định được giữ vì chúng cũng nằm trong `User.md`.
+**Compact đổi prompt load ở thread dài.** Ở suite Stress, Baseline phải xử lý lại toàn bộ lịch sử mỗi lượt nên prompt là 21324, tăng gần như bình phương theo số lượt. Advanced nén 9 lần nên prompt chỉ 8234 (giảm khoảng 61%), vì mỗi lượt chỉ gửi hồ sơ + summary + vài message gần nhất. Test `test_compact_reduces_prompt_load_on_long_thread` kiểm cùng hiện tượng trên thread tổng hợp 30 lượt. Điểm cần nói rõ: giảm prompt không tự chứng minh summary giữ đủ nội dung; ở đây fact ổn định được giữ vì chúng cũng nằm trong `User.md`.
 
 **Memory growth.** `User.md` tăng 334 byte (Standard) và 230 byte (Stress); Baseline luôn 0 vì không lưu gì. Chi phí này nhỏ nhưng nó là chi phí thật và tăng theo số field/fact, và hồ sơ phải được gửi trong mọi prompt.
 
 **Rủi ro và giới hạn của heuristic.**
-- Việc trích fact dựa trên regex và từ điển cố định: danh sách địa danh (`KNOWN_LOCATIONS`), danh sách từ chỉ nghề (`engineer`, `manager`…), danh sách sở thích (`Python`, `AI`, `MLOps`, `RAG`). Người dùng diễn đạt khác hoặc dùng địa danh/nghề ngoài danh sách sẽ không được ghi nhận (rủi ro bỏ sót).
+- Việc trích fact vẫn là heuristic regex: dựa trên danh sách địa danh (`KNOWN_LOCATIONS`) và cụm viết hoa sau từ chỉ cư trú, danh sách từ chỉ nghề (`engineer`, `manager`, `bác sĩ`…), danh sách sở thích (`Python`, `AI`, `Rust`…). Tôi đã mở rộng cho nhiều cách nói và kiểm bằng `test_robustness.py`, nhưng cách diễn đạt quá khác (câu phức, ẩn dụ, địa danh viết thường, nghề không nằm trong danh sách) vẫn có thể bị bỏ sót, và địa danh viết hoa sau từ "ở" có thể bị nhận nhầm là nơi ở (rủi ro bỏ sót và nhận nhầm).
 - Fact sai có thể được ghi vào hồ sơ và được lặp lại ở mọi lượt sau; hồ sơ chỉ sửa khi có correction mới.
-- Summary là heuristic: dòng `Fact` có thể giữ lại câu cũ chứa giá trị đã hết hiệu lực nếu câu đó có nhiều field (chỉ loại câu cũ khi mọi field của nó bị thay), và dòng `Note` chỉ giữ 6 gist gần nhất nên mất chi tiết ngữ cảnh.
+- Summary vẫn là heuristic: các dòng `Fact[field]` chỉ chứa giá trị hiện tại của từng field (kiểm bằng `test_summary_keeps_only_current_value_per_field`) nhưng chỉ chứa những gì bộ trích fact nhận ra; thông tin còn lại chỉ nằm trong `Note` (6 gist gần nhất), nên chi tiết ngữ cảnh cũ vẫn bị mất khi nén.
 - Recall chấm bằng so khớp chuỗi con sau `casefold()`. Chuỗi ngắn như `AI` có thể khớp nhầm vào từ khác (ví dụ "tại"), và một câu trả lời liệt kê cả giá trị cũ lẫn mới vẫn có thể đạt điểm recall; vì vậy test correction kiểm cả giá trị không được xuất hiện. Trong benchmark này Baseline vẫn có recall 0.00 nên không thấy khớp nhầm, nhưng đó là điều kiện may mắn của dữ liệu.
 - Toàn bộ là mô phỏng offline xác định để kiểm chứng kiến trúc memory, không phải đo chất lượng một LLM thật hay chi phí hoá đơn.
 
-**Bốn test cá nhân** (`lab/tests/student/test_agents.py`, log `lab/results/pytest-student.txt`: `10 passed`, gồm 4 test này và 6 test bonus trong `test_bonus.py`):
+**Bốn test cá nhân** (`lab/tests/student/test_agents.py`, log `lab/results/pytest-student.txt`: `18 passed`, gồm 4 test này, 6 test bonus trong `test_bonus.py` và 8 test độ bền trong `test_robustness.py`):
 - `test_user_markdown_read_write_edit`: đọc user chưa có file, ghi/đọc lại, `file_size` khớp byte UTF-8, `edit_text` chỉ thay lần đầu, chuỗi không có trả `False` và không đổi file, hai user không chung file, ID `../../outside` không ghi ra ngoài thư mục profiles.
 - `test_compact_trigger`: sau nhiều lần nén vẫn còn đúng 2 message cuối đúng nội dung/thứ tự, summary không rỗng và vẫn chứa tên từ message đầu, thread ngắn không nén (counter 0, summary rỗng).
 - `test_cross_session_recall`: Baseline nhớ trong cùng thread nhưng quên ở thread mới và không tạo `User.md`; Advanced instance mới ở thread mới nhớ tên và nơi ở; correction `Nha Trang` → `Huế` thắng và câu hỏi chứa địa danh cũ không ghi đè; user khác không thấy fact.
@@ -91,11 +92,13 @@ Nguồn: `lab/results/benchmark.txt` (chạy từ code đã nộp, state tạm m
 
 Ca ngoài dataset nằm ngay trong các test này (tên "Lan Anh", "Ngọc An", địa danh Nha Trang/Huế, user tên `someone_else` và ID chứa ký tự đường dẫn); log core ở `lab/results/pytest-core.txt` (`27 passed`).
 
+**Tám test độ bền** (`lab/tests/student/test_robustness.py`) kiểm cách diễn đạt khác với dataset: biến thể tên (và "MLOps engineer" không bị nhận là tên), biến thể nơi ở gồm địa danh ngoài danh sách và correction với địa danh đó, biến thể nghề tiếng Việt và phủ định ("không còn làm bác sĩ"), sở thích/thú cưng/món ăn, câu hỏi và yêu cầu nhắc lại không thành fact, summary chỉ giữ giá trị hiện tại của từng field, summary không đưa câu ngập ngừng vào `Fact`, và các hàm tool của B3 (kiểm field hợp lệ, giá trị rỗng, cắt giá trị dài, tách user).
+
 **Một lỗi đã tìm được.** Lần chạy benchmark đầu cho Advanced recall 0.93 và quality 4.83 thay vì 1.00. Tôi viết đoạn chẩn đoán in ra câu hỏi bị thiếu, câu trả lời và hồ sơ cuối, thì thấy `favorite_drink: yêu thích` (đúng ra là `cà phê sữa đá`). Nguyên nhân: regex bắt động từ "uống" cũng khớp danh từ "đồ uống", nên hai câu của dataset ("…hỏi lại về đồ uống và món ăn yêu thích" và "…nơi ở hiện tại, đồ uống yêu thích và style…") ghi đè field bằng "và món ăn yêu thích" rồi "yêu thích". Cách sửa: chỉ nhận "uống" khi không đứng sau "đồ" và không theo sau là "và/yêu". Kiểm lại: 27 test autograder vẫn pass và benchmark Standard cho recall 1.00, quality 5.00 (log `lab/results/benchmark.txt`).
 
 ## Bonus và tự đánh giá
 
-Đã làm B1, B2 (offline) và B3 (live mode). Test B1/B2: `lab/tests/student/test_bonus.py`, log `lab/results/pytest-bonus.txt` (`6 passed`). Log B3: `lab/results/benchmark-live.txt`. Tách khỏi phần bắt buộc: bonus tự chấm **9/10** (B1 3/3, B2 3/3, B3 3/4).
+Đã làm B1, B2 (offline) và B3 (live mode). Test B1/B2: `lab/tests/student/test_bonus.py`, log `lab/results/pytest-bonus.txt` (`6 passed`). Log B3: `lab/results/benchmark-live.txt` và `lab/results/benchmark-live-run2.txt`. Tách khỏi phần bắt buộc: bonus tự chấm **10/10** (B1 3/3, B2 3/3, B3 4/4).
 
 **B1 — Confidence threshold.** `sentence_confidence` chấm độ tin cậy của fact theo từng câu: có từ ngập ngừng ("hình như", "có lẽ", "chắc là"…) = 0.5, câu khẳng định thường = 0.9, câu có "đính chính" = 0.95. `extract_scored_updates` trả `field -> (value, confidence)` (hàm `extract_profile_updates` cũ không đổi). `AdvancedAgent` chỉ ghi fact có confidence ≥ `config.confidence_threshold` (mặc định 0.7). Đối chứng trước/sau trong test:
 - Ngưỡng 0.7: "Hình như mình đang sống ở Huế." không vào `User.md` và recall ở thread mới không có Huế; ngưỡng 0.4: fact được ghi và recall có Huế.
@@ -109,22 +112,40 @@ Lợi ích: câu suy đoán không ghi đè fact đã biết. Rủi ro: câu ng�
 
 *Cấu hình.* `.env` ở thư mục gốc (đã bị `.gitignore` bỏ qua, không commit): `LLM_PROVIDER=anthropic`, `LLM_MODEL=claude-haiku-5-5`, `LAB_FORCE_OFFLINE=0`, key đặt trong `.env`, và `ANTHROPIC_BASE_URL=https://api.fableaiapi.com`. Đây **không phải endpoint chính thức của Anthropic mà là một relay bên thứ ba**: key và toàn bộ nội dung hội thoại đi qua máy chủ đó (dữ liệu của bài lab là dữ liệu giả, không có thông tin cá nhân thật). Dependency live cài trong môi trường riêng `.venv-live` (`lab/config/requirements-live.txt`), tách khỏi `.venv` của phần bắt buộc; core vẫn chạy offline, không cần key.
 
-*Code.* Live chỉ bật khi `not force_offline` và `config.live_mode`; test và benchmark mặc định luôn truyền `force_offline=True` nên không gọi mạng. `_maybe_build_langchain_agent` trả về chat model của `build_chat_model(self.config.model)` (dùng provider config, tức `ProviderConfig` + `base_url`). Baseline gọi model với lịch sử của đúng thread. Advanced gọi model với system prompt gồm `User.md` (đã qua B1/B2), summary và các message gần nhất; việc trích fact vẫn là heuristic, model chỉ sinh câu trả lời. `live_invoke` retry 3 lần với backoff và không ghi log nội dung request. Prompt tokens ở live lấy `input_tokens` do provider báo (nếu thiếu thì dùng estimator); "agent tokens only" vẫn dùng estimator chung. Chưa làm: tool đọc/ghi `User.md`, `create_agent`/`InMemorySaver` (tôi chọn gọi `model.invoke` trực tiếp để ít phụ thuộc API chưa kiểm chứng).
+*Code.* Live chỉ bật khi `not force_offline` và `config.live_mode`; test và benchmark mặc định luôn truyền `force_offline=True` nên không gọi mạng. `_maybe_build_langchain_agent` trả về chat model của `build_chat_model(self.config.model)` (dùng provider config, tức `ProviderConfig` + `base_url`). Baseline gọi model với lịch sử của đúng thread. Advanced gọi model với system prompt gồm `User.md` (đã qua B1/B2), summary và các message gần nhất; việc trích fact heuristic vẫn chạy trước mỗi lượt. Với cờ `--tools`, Advanced còn đưa cho model hai tool qua `bind_tools`: `read_user_profile` và `update_user_profile(field, value)`, với vòng lặp tối đa 3 lượt gọi tool. Hàm thực thi `_tool_read_profile` / `_tool_update_profile` kiểm field hợp lệ (`PROFILE_FIELDS`), từ chối giá trị rỗng, cắt giá trị ở 200 ký tự và ghi qua `UserProfileStore`; các hàm này được test offline trong `test_robustness.py`. Lưu ý: ghi qua tool không đi qua ngưỡng confidence của B1. `live_invoke` retry 3 lần với backoff và không ghi log nội dung request. Prompt tokens ở live lấy `input_tokens` do provider báo (nếu thiếu thì dùng estimator); "agent tokens only" vẫn dùng estimator chung. Tôi không dùng `create_agent`/`InMemorySaver`: tôi gọi `model.invoke` trực tiếp và tự giữ lịch sử bằng `CompactMemoryManager` để ít phụ thuộc API chưa kiểm chứng và dùng lại đúng cơ chế compact của phần bắt buộc.
 
-*Cách tái hiện.* Trong `.venv-live`: `python lab/src/benchmark.py --live --suite stress 2>&1 | Tee-Object lab/results/benchmark-live.txt` (mặc định `--live` chỉ chạy suite stress). Log đã kiểm không chứa key (`Select-String -Pattern 'sk-|api[_-]?key'` không in kết quả nào); chương trình chỉ in provider, model và host của `base_url`.
+*Cách tái hiện.* Trong `.venv-live`: `python lab/src/benchmark.py --live --suite both --tools 2>&1 | Tee-Object lab/results/benchmark-live.txt` (cả hai suite) và `python lab/src/benchmark.py --live --suite stress --tools 2>&1 | Tee-Object lab/results/benchmark-live-run2.txt` (chạy lại suite Stress để đo độ ổn định). Log đã kiểm không chứa key (`Select-String -Pattern 'sk-|api[_-]?key'` không in kết quả nào); chương trình chỉ in provider, model, host của `base_url` và cờ `tools`.
 
-*So sánh offline và live* (suite Stress, 1 conversation, 16 lượt, 3 câu recall; offline từ `lab/results/benchmark.txt`, live từ `lab/results/benchmark-live.txt`):
+*So sánh offline và live* (offline từ `lab/results/benchmark.txt`; live chạy với `--tools`, từ `lab/results/benchmark-live.txt` và `lab/results/benchmark-live-run2.txt`).
+
+Suite Standard (10 conversation, 101 lượt, 14 câu recall):
+
+| Chế độ | Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Offline | Baseline | 2537 | 10870 | 0.00 | 0.75 | 0 | 0 |
+| Offline | Advanced | 2634 | 18941 | 1.00 | 5.00 | 334 | 0 |
+| Live | Baseline | 10181 | 238059 | 0.11 | 1.40 | 0 | 0 |
+| Live | Advanced | 8408 | 332332 | 0.96 | 4.88 | 697 | 13 |
+
+Suite Stress (1 conversation, 16 lượt, 3 câu recall):
 
 | Chế độ | Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
 |---|---|---:|---:|---:|---:|---:|---:|
 | Offline | Baseline | 2639 | 21324 | 0.00 | 0.75 | 0 | 0 |
-| Offline | Advanced | 2653 | 9160 | 1.00 | 5.00 | 230 | 15 |
-| Live | Baseline | 3753 | 91880 | 0.00 | 1.25 | 0 | 0 |
-| Live | Advanced | 4989 | 29766 | 1.00 | 5.00 | 230 | 28 |
+| Offline | Advanced | 2653 | 8234 | 1.00 | 5.00 | 230 | 9 |
+| Live, lần 1 | Baseline | 6460 | 124664 | 0.00 | 0.75 | 0 | 0 |
+| Live, lần 1 | Advanced | 5627 | 57967 | 1.00 | 5.00 | 294 | 28 |
+| Live, lần 2 | Baseline | 6127 | 119503 | 0.00 | 0.50 | 0 | 0 |
+| Live, lần 2 | Advanced | 4440 | 57961 | 1.00 | 5.00 | 496 | 28 |
 
-*Nhận xét.* Xu hướng chính giống nhau: Baseline recall 0.00 (mỗi câu recall ở thread mới) còn Advanced 1.00; prompt của Advanced thấp hơn Baseline ở luồng dài (offline giảm khoảng 57%, live khoảng 68%). Memory growth giống hệt (230 byte) vì việc trích fact là cùng một heuristic. Điểm khác: prompt live lớn hơn offline khoảng 4 lần ở Baseline vì live dùng `input_tokens` thật của provider, gồm phần chi phí cố định không nhìn thấy (lệnh thử một câu ngắn báo 159 input token cho khoảng 12 token nội dung, tức relay/model thêm khoảng 140 token mỗi lần gọi) và system prompt; response live cũng dài hơn nên agent tokens cao hơn (3753 và 4989 so với 2639 và 2653), và nhiều compaction hơn (28 so với 15) vì ngữ cảnh vượt ngưỡng thường xuyên hơn. Vì vậy chỉ nên so xu hướng, không so tuyệt đối số prompt offline với live. Quality live của Baseline (1.25) cao hơn offline (0.75) nhiều khả năng do heuristic chỉ nhận ba cụm "chưa có thông tin/không biết/chưa rõ" nên câu từ chối của model viết khác bị tính là "tự tin"; không phải Baseline tốt lên (chưa đọc từng câu trả lời để xác nhận).
+*Nhận xét.*
+- **Xu hướng giống offline.** Ở cả hai lần chạy Stress, Advanced đạt recall 1.00 còn Baseline 0.00, và prompt của Advanced thấp hơn Baseline ở luồng dài (lần 1: 57967 so với 124664, giảm khoảng 54%; lần 2: 57961 so với 119503, giảm khoảng 52%; offline giảm khoảng 61%). Ở suite Standard (thread ngắn) Advanced lại tốn prompt hơn Baseline (live 332332 so với 238059, +40%; offline +74%), cùng chiều với offline.
+- **Độ ổn định giữa hai lần chạy Stress.** Các số do cơ chế compact quyết định gần như trùng nhau (prompt của Advanced 57967 và 57961, compaction 28 và 28, recall 1.00 cả hai lần), còn các số phụ thuộc đầu ra của model dao động: agent tokens (Advanced 5627 so với 4440; Baseline 6460 so với 6127), quality của Baseline (0.75 so với 0.50) và memory growth của Advanced (294 so với 496 byte). Vì live không xác định, cần đọc live như một khoảng chứ không phải một con số.
+- **Memory growth live cao hơn offline** (Standard 697 so với 334 byte; Stress 294 và 496 so với 230). Heuristic một mình cho 334 và 230, nên phần dư nhiều khả năng do model ghi thêm vào `User.md` qua `update_user_profile`. Tôi chưa mở `User.md` của lần chạy live (state nằm trong thư mục tạm và đã bị xoá) nên chưa kiểm được nội dung model ghi có đúng không; đây là rủi ro đã nêu ở trên (ghi qua tool không qua ngưỡng confidence).
+- **Standard live không hoàn hảo như offline.** Advanced đạt recall 0.96 (một trong 14 câu chỉ đúng một phần), Baseline đạt 0.11 thay vì 0.00. Tôi chưa đọc từng câu trả lời nên chưa biết nguyên nhân; một giả thuyết (chưa kiểm chứng) là một số chuỗi kỳ vọng ngắn như "ngắn gọn" xuất hiện trong câu từ chối của model mà không phải do nhớ thật, đúng với giới hạn của việc chấm recall bằng so khớp chuỗi.
+- **Số tuyệt đối không so được giữa offline và live.** Live dùng `input_tokens` thật của provider, gồm phần chi phí cố định không nhìn thấy (lệnh thử một câu ngắn báo 159 input token cho khoảng 12 token nội dung, tức khoảng 140 token thêm mỗi lần gọi), system prompt và lược đồ tool; câu trả lời live cũng dài hơn nên nhiều compaction hơn (Standard 13 so với 0; Stress 28 so với 9). Chỉ nên so xu hướng. Quality live của Baseline cao hơn offline (1.40 so với 0.75 ở Standard) nhiều khả năng do heuristic chỉ nhận ba cụm "chưa có thông tin/không biết/chưa rõ" nên câu từ chối viết khác bị tính là "tự tin", không phải Baseline tốt lên.
 
-*Chi phí và rủi ro.* Tổng prompt của hai agent trong lần chạy live là khoảng 121 nghìn token (91880 + 29766), cộng phần output; số tiền thật chỉ xem được ở trang quản lý của relay, không có trong log. Rủi ro: (1) relay bên thứ ba thấy key và nội dung hội thoại, nên cần đặt hạn mức thấp và chỉ dùng dữ liệu giả; (2) tôi không xác minh được model phía sau relay đúng là `claude-haiku-5-5` (lệnh thử yêu cầu "trả lời đúng một từ" nhưng model trả lời cả một câu); (3) kết quả live không xác định, và tôi mới chạy một lần, một suite; (4) recall chấm bằng so khớp chuỗi trên câu trả lời tự do, nên có thể sai lệch; (5) phụ thuộc mạng và rate limit.
+*Chi phí và rủi ro.* Trong hai log live hiện có, tổng `input_tokens` hai agent là khoảng 930 nghìn (lần chạy hai suite: 238059 + 332332 + 124664 + 57967 = 753022; lần chạy lại Stress: 119503 + 57961 = 177464), chưa tính phần output và chưa tính lần chạy thử đầu tiên (log của nó đã bị ghi đè); số tiền thật chỉ xem được ở trang quản lý của relay, không có trong log. Suite Standard live tốn khoảng 570 nghìn input token cho hai agent, gấp nhiều lần suite Stress, và Advanced với tool tốn nhiều hơn Baseline ở thread ngắn. Rủi ro: (1) relay bên thứ ba thấy key và nội dung hội thoại, nên cần đặt hạn mức thấp, chỉ dùng dữ liệu giả và thu hồi key sau khi nộp; (2) tôi không xác minh được model phía sau relay đúng là `claude-haiku-5-5` (lệnh thử yêu cầu "trả lời đúng một từ" nhưng model trả lời cả một câu); (3) kết quả live không xác định (hai lần chạy Stress đã lệch nhau ở các số phụ thuộc đầu ra), và chỉ chạy một lần với suite Standard; (4) model ghi `User.md` qua tool mà không qua ngưỡng confidence nên có thể ghi sai hoặc ghi thừa, và tôi chưa kiểm nội dung; (5) recall chấm bằng so khớp chuỗi trên câu trả lời tự do, nên có thể sai lệch; (6) phụ thuộc mạng và rate limit.
 
 Tự đánh giá tạm cho phần bắt buộc, dựa trên test và log đã chạy (TA sẽ đọc code và vấn đáp để chấm chính thức):
 
@@ -132,17 +153,17 @@ Tự đánh giá tạm cho phần bắt buộc, dựa trên test và log đã ch
 |---|---:|---|
 | C1 estimator | 5/5 | |
 | C2 CRUD hồ sơ, đường dẫn user | 10/10 | |
-| C3 compact | 14/15 | summary là heuristic, có thể giữ câu cũ nhiều field |
+| C3 compact | 15/15 | summary theo field, giá trị đã đính chính không còn trong summary, kế thừa qua nhiều lần nén (test trong `test_robustness.py`) |
 | C4 Baseline | 10/10 | |
 | C5 persistent recall | 15/15 | |
-| C6 correction, nhiễu, tách user | 8/10 | regex phụ thuộc từ điển, dễ bỏ sót cách nói khác |
+| C6 correction, nhiễu, tách user | 10/10 | đã kiểm correction/nhiễu/phủ định với cách nói ngoài dataset; vẫn là heuristic nên cách nói quá khác có thể bị bỏ sót (xem mục giới hạn) |
 | C7 định nghĩa chỉ số | 10/10 | |
 | C8 giao thức benchmark | 10/10 | |
 | C9 test cá nhân | 5/5 | |
 | C10 báo cáo và bằng chứng | 9/10 | còn thiếu hash commit |
-| **Tổng** | **96/100** | |
+| **Tổng** | **99/100** | C10 sẽ thành 10/10 khi điền hash commit |
 
-Phần còn thiếu: B3 chưa có tool đọc/ghi `User.md` cho model và mới chạy live một lần trên suite Stress; trích fact chưa tổng quát hoá cho cách diễn đạt/địa danh/nghề ngoài danh sách; decay và confidence chỉ chạy offline với danh sách từ khoá, chưa được kiểm trên dữ liệu thật.
+Phần còn thiếu và giới hạn: trích fact vẫn là heuristic nên chưa tổng quát hoá cho mọi cách diễn đạt; decay và confidence chưa được kiểm trên dữ liệu thật; live chỉ chạy một model qua relay bên thứ ba, suite Standard một lần và Stress hai lần, và chưa kiểm nội dung `User.md` mà model ghi qua tool.
 
 ## AI, tài liệu tham khảo và khó khăn
 
@@ -152,4 +173,4 @@ Phần còn thiếu: B3 chưa có tool đọc/ghi `User.md` cho model và mới 
 
 **Cách tự kiểm chứng.** Chạy từng nhóm test theo checkpoint (`-m cp1` … `-m cp4`), rồi chạy toàn bộ autograder, test cá nhân và `check_frozen.py`; chạy benchmark nhiều lần và so sánh số liệu; dùng đoạn chẩn đoán in từng câu recall chưa đủ điểm để tìm lỗi regex đồ uống.
 
-**Khó khăn và quyết định.** Khó nhất là viết heuristic trích fact vừa đủ chặt để không lưu câu hỏi/nhiễu nhưng vẫn bắt được correction. Tôi chọn hồ sơ có cấu trúc theo field (thay vì ghi chú nguyên văn) để correction chỉ cần thay một dòng và response có thể nêu đúng giá trị hiện tại, đổi lại phải chấp nhận rủi ro bỏ sót khi người dùng diễn đạt lạ. Tôi chọn compact bằng cách giữ câu fact nguyên văn cộng vài gist ngắn thay vì tóm tắt tự do, để bảo toàn thông tin cũ qua nhiều lần nén mà không cần model.
+**Khó khăn và quyết định.** Khó nhất là viết heuristic trích fact vừa đủ chặt để không lưu câu hỏi/nhiễu nhưng vẫn bắt được correction. Tôi chọn hồ sơ có cấu trúc theo field (thay vì ghi chú nguyên văn) để correction chỉ cần thay một dòng và response có thể nêu đúng giá trị hiện tại, đổi lại phải chấp nhận rủi ro bỏ sót khi người dùng diễn đạt lạ. Tôi chọn compact bằng cách giữ trạng thái fact theo từng field (`Fact[field]`) cộng vài gist ngắn thay vì tóm tắt tự do, để bảo toàn thông tin ổn định qua nhiều lần nén mà không cần model và để fact đã đính chính không nằm lại trong summary.
