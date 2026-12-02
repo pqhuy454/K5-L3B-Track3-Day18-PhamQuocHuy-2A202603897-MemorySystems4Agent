@@ -4,7 +4,7 @@
 
 - Họ và tên: Phạm Quốc Huy
 - MSSV: 2A202603897
-- Link repo và commit code đã chạy: https://github.com/pqhuy454/K5-L3B-Track3-Day18-PhamQuocHuy-2A202603897-MemorySystems4Agent — commit: [điền hash sau khi commit]
+- Link repo và commit code đã chạy: https://github.com/pqhuy454/K5-L3B-Track3-Day18-PhamQuocHuy-2A202603897-MemorySystems4Agent — commit: 37a7e5ef49b1960aa9f6c08b3112b1d8d313ace4
 - Python, hệ điều hành, lệnh cài đặt và chạy: Python 3.11.9, Windows 11, PowerShell, venv `.venv`.
 
 ```powershell
@@ -160,8 +160,8 @@ Tự đánh giá tạm cho phần bắt buộc, dựa trên test và log đã ch
 | C7 định nghĩa chỉ số | 10/10 | |
 | C8 giao thức benchmark | 10/10 | |
 | C9 test cá nhân | 5/5 | |
-| C10 báo cáo và bằng chứng | 9/10 | còn thiếu hash commit |
-| **Tổng** | **99/100** | C10 sẽ thành 10/10 khi điền hash commit |
+| C10 báo cáo và bằng chứng | 10/10 | đủ hai bảng, công thức, phân tích, log thật và hash commit |
+| **Tổng** | **100/100** | |
 
 Phần còn thiếu và giới hạn: trích fact vẫn là heuristic nên chưa tổng quát hoá cho mọi cách diễn đạt; decay và confidence chưa được kiểm trên dữ liệu thật; live chỉ chạy một model qua relay bên thứ ba, suite Standard một lần và Stress hai lần, và chưa kiểm nội dung `User.md` mà model ghi qua tool.
 
